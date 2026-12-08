@@ -28,6 +28,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Ensure stb_vorbis.c is present
+        run: |
+          mkdir -p third_party/stb
+          if [ ! -f third_party/stb/stb_vorbis.c ]; then
+            curl -fsSL https://raw.githubusercontent.com/nothings/stb/master/stb_vorbis.c -o third_party/stb/stb_vorbis.c
+          fi
+          ls -lh third_party/stb/stb_vorbis.c
 
       - name: Run clean-tree audit (zero copyrighted game bytes)
         run: python3 tools/audit_clean_tree.py
