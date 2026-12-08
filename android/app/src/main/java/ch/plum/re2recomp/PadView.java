@@ -11,9 +11,8 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Resident Evil 2 touch gamepad overlay driving XInput pad 0 + right-side drag look (Re2Activity.native*).
- * Includes D-Pad quick-weapon shortcuts (Up/Down/Left/Right), Aim (LT), Fire (RT), Reload (X),
- * Inventory (Y), Interact (A), Cancel/Quick-Turn (B), Run (LB), Sub-Weapon (RB), Map (Back), Pause (Start).
+ * Resident Evil 2 touch gamepad overlay driving XInput pad 0 + invisible screen-drag right stick/look
+ * (Re2Activity.native*).
  */
 public class PadView extends View {
     static final int DPAD_UP = 0x1, DPAD_DOWN = 0x2, DPAD_LEFT = 0x4, DPAD_RIGHT = 0x8;
@@ -40,6 +39,7 @@ public class PadView extends View {
     private boolean shown;
     private float lookX, lookY;
     static final float LOOK_GAIN = 1.0f;
+    static final float DRAG_STICK_RANGE = 140f;
     private final SparseArray<Integer> owner = new SparseArray<>();
     private float stickCx, stickCy, stickR, lx, ly, rx, ry, rsX0, rsY0;
     private long rsT0;
@@ -147,7 +147,14 @@ public class PadView extends View {
             int h = hit(e.getX(idx), e.getY(idx));
             if (h == -3) { shown = !shown; release(); invalidate(); return true; }
             owner.put(id, h);
-            if (h == -2) { rsX0 = lookX = e.getX(idx); rsY0 = lookY = e.getY(idx); rsT0 = e.getEventTime(); rsMoved = false; }
+            if (h == -2) {
+                rsX0 = lookX = e.getX(idx);
+                rsY0 = lookY = e.getY(idx);
+                rsT0 = e.getEventTime();
+                rsMoved = false;
+                rx = 0;
+                ry = 0;
+            }
             if (h >= 0) { held |= btns[h].bits; send(); }
             move(e);
             return true;
@@ -162,6 +169,8 @@ public class PadView extends View {
             if (h != null) {
                 if (h == -1) { lx = 0; ly = 0; }
                 if (h == -2) {
+                    rx = 0;
+                    ry = 0;
                     if (!rsMoved && e.getEventTime() - rsT0 < 300)
                         Re2Activity.nativeTap(e.getX(idx) / getWidth(), e.getY(idx) / getHeight());
                 }
@@ -177,6 +186,7 @@ public class PadView extends View {
 
     private void move(MotionEvent e) {
         boolean padChanged = false;
+        boolean hasDragLook = false;
         for (int i = 0; i < e.getPointerCount(); i++) {
             Integer h = owner.get(e.getPointerId(i));
             if (h == null) continue;
@@ -186,10 +196,25 @@ public class PadView extends View {
                 if (m > 1) { dx /= m; dy /= m; }
                 if (dx != lx || -dy != ly) { lx = dx; ly = -dy; padChanged = true; }
             } else if (h == -2) {
+                hasDragLook = true;
                 if (Math.hypot(x - rsX0, y - rsY0) > Math.max(stickR * 0.15f, 12f)) rsMoved = true;
-                if (rsMoved) Re2Activity.nativeLook((x - lookX) * LOOK_GAIN / getWidth(), (y - lookY) * LOOK_GAIN / getHeight());
+                if (rsMoved) {
+                    Re2Activity.nativeLook((x - lookX) * LOOK_GAIN / getWidth(), (y - lookY) * LOOK_GAIN / getHeight());
+                    float sdx = (x - rsX0) / DRAG_STICK_RANGE;
+                    float sdy = (y - rsY0) / DRAG_STICK_RANGE;
+                    float sm = (float) Math.hypot(sdx, sdy);
+                    if (sm > 1f) { sdx /= sm; sdy /= sm; }
+                    float nrx = sdx;
+                    float nry = -sdy;
+                    if (nrx != rx || nry != ry) { rx = nrx; ry = nry; padChanged = true; }
+                }
                 lookX = x; lookY = y;
             }
+        }
+        if (!hasDragLook && (rx != 0f || ry != 0f)) {
+            rx = 0f;
+            ry = 0f;
+            padChanged = true;
         }
         if (padChanged) send();
     }
